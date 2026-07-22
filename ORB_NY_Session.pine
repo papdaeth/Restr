@@ -1,0 +1,131 @@
+//@version=5
+indicator("ORB - NY Session (Multi-Day)", overlay=true, max_lines_count=500, max_labels_count=500)
+
+// ============================================================================
+// ORB - NY Session (Multi-Day)
+//
+// Builds an Opening Range Breakout (High / Mid / Low) from a custom session
+// window (default 09:15-09:30 New York time), automatically creates a new
+// one every trading day, keeps a rolling history of past ORBs on the chart,
+// extends each level to the right until price touches it (or a chosen number
+// of trading days passes), and fires alert() calls describing touch /
+// rejection / break events per level.
+//
+// NOTE: build the opening range on a 1-5 minute chart for an accurate
+// high/low. On higher timeframes (e.g. 30min+) a single bar may not align
+// with the session window and the range will be inaccurate.
+//
+// To receive alerts: create a TradingView alert on this indicator with
+// condition "Any alert() function call", then enable/disable the individual
+// alert types below.
+// ============================================================================
+
+// ---------------- Inputs ----------------
+sessionWindow = input.session("0915-0930:23456", "ORB Session Window (HHMM-HHMM, days)", group="Session")
+sessionTZ     = input.string("America/New_York", "Session Timezone", group="Session")
+
+maxOrbs = input.int(25, "Number of Past ORB Days to Keep", minval=1, maxval=100, group="History")
+maxDays = input.int(5, "Stop Extending Lines After N Trading Days (if untouched)", minval=1, maxval=60, group="History")
+
+showHigh = input.bool(true, "Show ORB High", group="Levels")
+showMid  = input.bool(true, "Show ORB Mid", group="Levels")
+showLow  = input.bool(true, "Show ORB Low", group="Levels")
+colHigh  = input.color(color.new(color.green, 0), "High Color", group="Levels")
+colMid   = input.color(color.new(color.yellow, 0), "Mid Color", group="Levels")
+colLow   = input.color(color.new(color.red, 0), "Low Color", group="Levels")
+lineW    = input.int(2, "Line Width", minval=1, maxval=4, group="Levels")
+showLabels = input.bool(true, "Show Day Labels", group="Levels")
+
+doTouch  = input.bool(true, "Alert: Touch", group="Alerts")
+doReject = input.bool(true, "Alert: Rejection", group="Alerts")
+doBreak  = input.bool(true, "Alert: Break", group="Alerts")
+
+// ---------------- Types ----------------
+type OrbLevel
+    line   ln
+    label  lbl
+    float  level
+    bool   touched
+    int    side         // +1 = price was above the level when it was created, -1 = below
+    int    createdIndex // trading-day counter value at creation
+    string sessionDay
+
+var array<OrbLevel> highLevels = array.new<OrbLevel>()
+var array<OrbLevel> midLevels  = array.new<OrbLevel>()
+var array<OrbLevel> lowLevels  = array.new<OrbLevel>()
+
+// ---------------- Session range tracking ----------------
+inSession        = not na(time(timeframe.period, sessionWindow, sessionTZ))
+isNewSessionBar  = inSession and not inSession[1]
+sessionJustEnded = not inSession and inSession[1]
+
+var float rHigh  = na
+var float rLow   = na
+var int   rStart = na
+
+if inSession
+    rHigh  := isNewSessionBar ? high : math.max(rHigh, high)
+    rLow   := isNewSessionBar ? low  : math.min(rLow, low)
+    rStart := isNewSessionBar ? time : rStart
+
+var int sessionCounter = 0
+
+dayName(t) =>
+    d = dayofweek(t, sessionTZ)
+    d == dayofweek.sunday ? "Sunday" : d == dayofweek.monday ? "Monday" : d == dayofweek.tuesday ? "Tuesday" : d == dayofweek.wednesday ? "Wednesday" : d == dayofweek.thursday ? "Thursday" : d == dayofweek.friday ? "Friday" : "Saturday"
+
+// ---------------- Level management ----------------
+addLevel(array<OrbLevel> arr, float lvl, color col, string suffix, string dName, int idx) =>
+    side = close < lvl ? -1 : 1
+    ln = line.new(x1=time[1], y1=lvl, x2=time, y2=lvl, xloc=xloc.bar_time, color=col, width=lineW)
+    label lbl = na
+    if showLabels
+        lbl := label.new(x=time[1], y=lvl, xloc=xloc.bar_time, text=dName + " " + suffix, style=label.style_label_right, color=color.new(col, 85), textcolor=col, size=size.tiny)
+    o = OrbLevel.new(ln, lbl, lvl, false, side, idx, dName)
+    array.push(arr, o)
+    if array.size(arr) > maxOrbs
+        old = array.shift(arr)
+        line.delete(old.ln)
+        if not na(old.lbl)
+            label.delete(old.lbl)
+
+processLevels(array<OrbLevel> arr, string suffix) =>
+    n = array.size(arr)
+    if n > 0
+        for i = 0 to n - 1
+            o = array.get(arr, i)
+            if not o.touched
+                daysPassed = sessionCounter - o.createdIndex
+                touchedNow = o.side > 0 ? (low <= o.level) : (high >= o.level)
+                expiredNow = daysPassed > maxDays
+                line.set_x2(o.ln, time)
+                if touchedNow or expiredNow
+                    o.touched := true
+                    if touchedNow
+                        closeSide = close > o.level ? 1 : (close < o.level ? -1 : o.side)
+                        if doTouch
+                            alert("Price touched " + o.sessionDay + " ORB " + suffix + ".", alert.freq_once_per_bar)
+                        if closeSide == o.side
+                            if doReject
+                                alert("Price rejected " + o.sessionDay + " ORB " + suffix + ".", alert.freq_once_per_bar)
+                        else
+                            direction = o.side > 0 ? "below" : "above"
+                            if doBreak
+                                alert("Price broke " + direction + " " + o.sessionDay + " ORB " + suffix + ".", alert.freq_once_per_bar)
+
+// ---------------- Create today's ORB ----------------
+if sessionJustEnded
+    sessionCounter += 1
+    dName = dayName(rStart)
+    orbMid = (rHigh + rLow) / 2
+    if showHigh
+        addLevel(highLevels, rHigh, colHigh, "High", dName, sessionCounter)
+    if showMid
+        addLevel(midLevels, orbMid, colMid, "Mid", dName, sessionCounter)
+    if showLow
+        addLevel(lowLevels, rLow, colLow, "Low", dName, sessionCounter)
+
+// ---------------- Extend / detect touches every bar ----------------
+processLevels(highLevels, "High")
+processLevels(midLevels, "Mid")
+processLevels(lowLevels, "Low")
