@@ -7,9 +7,9 @@ indicator("ORB - NY Session (Multi-Day)", overlay=true, max_lines_count=500, max
 // Builds an Opening Range Breakout (High / Mid / Low) from a custom session
 // window (default 09:15-09:30 New York time), automatically creates a new
 // one every trading day, keeps a rolling history of past ORBs on the chart,
-// extends each level to the right until price touches it (or a chosen number
-// of trading days passes), and fires alert() calls describing touch /
-// rejection / break events per level.
+// extends each level to the right for a chosen number of trading days, and
+// fires alert() calls describing touch / rejection / break events per level
+// every time price revisits a level (supports multi-day retest setups).
 //
 // NOTE: build the opening range on a 1-5 minute chart for an accurate
 // high/low. On higher timeframes (e.g. 30min+) a single bar may not align
@@ -25,7 +25,7 @@ sessionWindow = input.session("0915-0930:23456", "ORB Session Window (HHMM-HHMM,
 sessionTZ     = input.string("America/New_York", "Session Timezone", group="Session")
 
 maxOrbs = input.int(25, "Number of Past ORB Days to Keep", minval=1, maxval=100, group="History")
-maxDays = input.int(5, "Stop Extending Lines After N Trading Days (if untouched)", minval=1, maxval=60, group="History")
+maxDays = input.int(5, "Extend Lines For N Trading Days", minval=1, maxval=60, group="History")
 
 showHigh = input.bool(true, "Show ORB High", group="Levels")
 showMid  = input.bool(true, "Show ORB Mid", group="Levels")
@@ -34,7 +34,7 @@ colHigh  = input.color(color.new(color.green, 0), "High Color", group="Levels")
 colMid   = input.color(color.new(color.yellow, 0), "Mid Color", group="Levels")
 colLow   = input.color(color.new(color.red, 0), "Low Color", group="Levels")
 lineW    = input.int(2, "Line Width", minval=1, maxval=4, group="Levels")
-showLabels = input.bool(true, "Show Day Labels", group="Levels")
+showLabels = input.bool(false, "Show Day Labels", group="Levels")
 fadeOld    = input.bool(true, "Fade Older ORBs", group="Levels")
 fadeMax    = input.int(85, "Max Fade of Oldest ORB (Transparency %)", minval=0, maxval=95, group="Levels")
 
@@ -47,8 +47,8 @@ type OrbLevel
     line   ln
     label  lbl
     float  level
-    bool   touched
-    int    side         // +1 = price was above the level when it was created, -1 = below
+    bool   wasTouching  // was price intersecting the level on the last processed bar
+    int    refSide      // +1 = price currently above the level, -1 = below (updated after each break)
     int    createdIndex // trading-day counter value at creation
     string sessionDay
 
@@ -78,12 +78,12 @@ dayName(t) =>
 
 // ---------------- Level management ----------------
 addLevel(array<OrbLevel> arr, float lvl, color col, string suffix, string dName, int idx) =>
-    side = close < lvl ? -1 : 1
+    refSide = close < lvl ? -1 : 1
     ln = line.new(x1=time[1], y1=lvl, x2=time, y2=lvl, xloc=xloc.bar_time, color=col, width=lineW)
     label lbl = na
     if showLabels
         lbl := label.new(x=time[1], y=lvl, xloc=xloc.bar_time, text=dName + " " + suffix, style=label.style_label_right, color=color.new(col, 85), textcolor=col, size=size.tiny)
-    o = OrbLevel.new(ln, lbl, lvl, false, side, idx, dName)
+    o = OrbLevel.new(ln, lbl, lvl, false, refSide, idx, dName)
     array.push(arr, o)
     if array.size(arr) > maxOrbs
         old = array.shift(arr)
@@ -103,23 +103,22 @@ processLevels(array<OrbLevel> arr, string suffix, color baseColor) =>
                 if not na(o.lbl)
                     label.set_color(o.lbl, color.new(baseColor, math.min(95, fade + 10)))
                     label.set_textcolor(o.lbl, color.new(baseColor, fade))
-            if not o.touched
-                touchedNow = o.side > 0 ? (low <= o.level) : (high >= o.level)
-                expiredNow = age > maxDays
+            if age <= maxDays
                 line.set_x2(o.ln, time)
-                if touchedNow or expiredNow
-                    o.touched := true
-                    if touchedNow
-                        closeSide = close > o.level ? 1 : (close < o.level ? -1 : o.side)
-                        if doTouch
-                            alert("Price touched " + o.sessionDay + " ORB " + suffix + ".", alert.freq_once_per_bar)
-                        if closeSide == o.side
-                            if doReject
-                                alert("Price rejected " + o.sessionDay + " ORB " + suffix + ".", alert.freq_once_per_bar)
-                        else
-                            direction = o.side > 0 ? "below" : "above"
-                            if doBreak
-                                alert("Price broke " + direction + " " + o.sessionDay + " ORB " + suffix + ".", alert.freq_once_per_bar)
+                touchingNow = low <= o.level and high >= o.level
+                if touchingNow and not o.wasTouching
+                    closeSide = close > o.level ? 1 : (close < o.level ? -1 : o.refSide)
+                    if doTouch
+                        alert("Price touched " + o.sessionDay + " ORB " + suffix + ".", alert.freq_once_per_bar)
+                    if closeSide == o.refSide
+                        if doReject
+                            alert("Price rejected " + o.sessionDay + " ORB " + suffix + ".", alert.freq_once_per_bar)
+                    else
+                        direction = o.refSide > 0 ? "below" : "above"
+                        if doBreak
+                            alert("Price broke " + direction + " " + o.sessionDay + " ORB " + suffix + ".", alert.freq_once_per_bar)
+                        o.refSide := closeSide
+                o.wasTouching := touchingNow
 
 // ---------------- Create today's ORB ----------------
 if sessionJustEnded

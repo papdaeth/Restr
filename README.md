@@ -26,18 +26,21 @@ chart and alerts for touches, rejections, and breaks of each level.
   older ORB lines/labels progressively fade toward the background while the
   current day's ORB stays fully opaque (toggle "Fade Older ORBs", tune with
   "Max Fade of Oldest ORB").
-- **Line extension**: each level line grows to the right bar-by-bar until
-  either:
-  - price touches it (the line freezes at that point), or
-  - a chosen number of trading days passes untouched (default 5, configurable).
+- **Line extension**: each level line grows to the right bar-by-bar for a
+  chosen number of trading days (default 5, configurable), regardless of
+  whether price has touched it — so a level stays visible for later retests,
+  not just the initial breakout.
 - **Alerts** via `alert()` calls, matching this phrasing:
   - `Price touched Tuesday ORB Mid.`
   - `Price rejected Monday ORB High.`
   - `Price broke below Wednesday ORB Low.`
 
-  Each level fires "touched" on first contact, then either "rejected" (price
-  closed back on the side it came from) or "broke above/below" (price closed
-  through to the other side), based on that bar's close.
+  Each level fires "touched" whenever price newly makes contact with it
+  (not just the first time — a level can be touched again on a later-day
+  retest), then either "rejected" (price closed back on the side it came
+  from) or "broke above/below" (price closed through to the other side),
+  based on that bar's close. After a break, the reference side flips so the
+  next contact is judged against the new side.
 
 ## Setup on TradingView
 
@@ -50,8 +53,8 @@ chart and alerts for touches, rejections, and breaks of each level.
    this indicator → choose **"Any alert() function call"** → set expiration /
    notification method → Create.
 4. Use the indicator's inputs to toggle which alert types (touch / rejection /
-   break) fire, adjust colors, line width, history length, and the
-   untouched-expiration threshold.
+   break) fire, adjust colors, line width, history length, and how many days
+   each level's line keeps extending.
 
 ## Inputs
 
@@ -60,7 +63,8 @@ chart and alerts for touches, rejections, and breaks of each level.
 | Session  | Session window                            | `0915-0930:23456`  |
 | Session  | Timezone                                   | `America/New_York` |
 | History  | Number of past ORB days to keep            | 25                 |
-| History  | Stop extending after N untouched trading days | 5              |
-| Levels   | Show/hide High, Mid, Low + colors, width, labels | all on, green/yellow/red |
+| History  | Extend lines for N trading days            | 5                  |
+| Levels   | Show/hide High, Mid, Low + colors, width   | all on, green/yellow/red |
+| Levels   | Show day labels                            | off                 |
 | Levels   | Fade older ORBs / max fade %               | on, 85%             |
 | Alerts   | Enable touch / rejection / break alerts    | all on             |
