@@ -26,10 +26,15 @@ chart and alerts for touches, rejections, and breaks of each level.
   older ORB lines/labels progressively fade toward the background while the
   current day's ORB stays fully opaque (toggle "Fade Older ORBs", tune with
   "Max Fade of Oldest ORB").
-- **Line extension**: each level line grows to the right bar-by-bar for a
-  chosen number of trading days (default 5, configurable), regardless of
-  whether price has touched it — so a level stays visible for later retests,
-  not just the initial breakout.
+- **Fresh vs. unfresh ORBs**: an ORB is "fresh" for a chosen number of trading
+  days after it forms (default 5), then becomes "unfresh" — still kept on the
+  chart per the history setting above, but no longer checked for touches.
+  Line extension is controlled separately for each state:
+  - "Extend Fresh ORB Lines" (default **on**) — fresh levels keep growing
+    bar-by-bar to the current time, so they stay visible for later retests.
+  - "Extend Unfresh (Expired) ORB Lines" (default **off**) — once an ORB goes
+    unfresh, its line stops growing and stays fixed at whatever length it had
+    reached, instead of continuing to stretch across the whole chart.
 - **Alerts** via `alert()` calls, matching this phrasing:
   - `Price touched Tuesday ORB Mid.`
   - `Price rejected Monday ORB High.`
@@ -63,7 +68,9 @@ chart and alerts for touches, rejections, and breaks of each level.
 | Session  | Session window                            | `0915-0930:23456`  |
 | Session  | Timezone                                   | `America/New_York` |
 | History  | Number of past ORB days to keep            | 25                 |
-| History  | Extend lines for N trading days            | 5                  |
+| History  | Fresh window (trading days)                | 5                  |
+| History  | Extend fresh ORB lines                     | on                  |
+| History  | Extend unfresh (expired) ORB lines         | off                 |
 | Levels   | Show/hide High, Mid, Low + colors, width   | all on, green/yellow/red |
 | Levels   | Show day labels                            | off                 |
 | Levels   | Fade older ORBs / max fade %               | on, 85%             |

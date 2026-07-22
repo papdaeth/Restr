@@ -7,9 +7,11 @@ indicator("ORB - NY Session (Multi-Day)", overlay=true, max_lines_count=500, max
 // Builds an Opening Range Breakout (High / Mid / Low) from a custom session
 // window (default 09:15-09:30 New York time), automatically creates a new
 // one every trading day, keeps a rolling history of past ORBs on the chart,
-// extends each level to the right for a chosen number of trading days, and
-// fires alert() calls describing touch / rejection / break events per level
-// every time price revisits a level (supports multi-day retest setups).
+// and fires alert() calls describing touch / rejection / break events per
+// level every time price revisits a level (supports multi-day retest
+// setups). An ORB is "fresh" for a chosen number of trading days after it
+// forms, then becomes "unfresh" (still on the chart, but no longer checked
+// for touches) - line extension can be toggled independently for each.
 //
 // NOTE: build the opening range on a 1-5 minute chart for an accurate
 // high/low. On higher timeframes (e.g. 30min+) a single bar may not align
@@ -25,7 +27,9 @@ sessionWindow = input.session("0915-0930:23456", "ORB Session Window (HHMM-HHMM,
 sessionTZ     = input.string("America/New_York", "Session Timezone", group="Session")
 
 maxOrbs = input.int(25, "Number of Past ORB Days to Keep", minval=1, maxval=100, group="History")
-maxDays = input.int(5, "Extend Lines For N Trading Days", minval=1, maxval=60, group="History")
+maxDays = input.int(5, "Fresh Window (Trading Days)", minval=1, maxval=60, group="History", tooltip="An ORB is 'fresh' for this many trading days after it forms, then becomes 'unfresh'.")
+extendFresh   = input.bool(true, "Extend Fresh ORB Lines", group="History")
+extendUnfresh = input.bool(false, "Extend Unfresh (Expired) ORB Lines", group="History")
 
 showHigh = input.bool(true, "Show ORB High", group="Levels")
 showMid  = input.bool(true, "Show ORB Mid", group="Levels")
@@ -103,8 +107,11 @@ processLevels(array<OrbLevel> arr, string suffix, color baseColor) =>
                 if not na(o.lbl)
                     label.set_color(o.lbl, color.new(baseColor, math.min(95, fade + 10)))
                     label.set_textcolor(o.lbl, color.new(baseColor, fade))
-            if age <= maxDays
+            isFresh = age <= maxDays
+            shouldExtend = isFresh ? extendFresh : extendUnfresh
+            if shouldExtend
                 line.set_x2(o.ln, time)
+            if isFresh
                 touchingNow = low <= o.level and high >= o.level
                 if touchingNow and not o.wasTouching
                     closeSide = close > o.level ? 1 : (close < o.level ? -1 : o.refSide)
