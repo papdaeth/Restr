@@ -35,6 +35,8 @@ colMid   = input.color(color.new(color.yellow, 0), "Mid Color", group="Levels")
 colLow   = input.color(color.new(color.red, 0), "Low Color", group="Levels")
 lineW    = input.int(2, "Line Width", minval=1, maxval=4, group="Levels")
 showLabels = input.bool(true, "Show Day Labels", group="Levels")
+fadeOld    = input.bool(true, "Fade Older ORBs", group="Levels")
+fadeMax    = input.int(85, "Max Fade of Oldest ORB (Transparency %)", minval=0, maxval=95, group="Levels")
 
 doTouch  = input.bool(true, "Alert: Touch", group="Alerts")
 doReject = input.bool(true, "Alert: Rejection", group="Alerts")
@@ -89,15 +91,21 @@ addLevel(array<OrbLevel> arr, float lvl, color col, string suffix, string dName,
         if not na(old.lbl)
             label.delete(old.lbl)
 
-processLevels(array<OrbLevel> arr, string suffix) =>
+processLevels(array<OrbLevel> arr, string suffix, color baseColor) =>
     n = array.size(arr)
     if n > 0
         for i = 0 to n - 1
             o = array.get(arr, i)
+            age = sessionCounter - o.createdIndex
+            if fadeOld
+                fade = int(math.min(fadeMax, math.round(age * fadeMax / math.max(maxOrbs, 1))))
+                line.set_color(o.ln, color.new(baseColor, fade))
+                if not na(o.lbl)
+                    label.set_color(o.lbl, color.new(baseColor, math.min(95, fade + 10)))
+                    label.set_textcolor(o.lbl, color.new(baseColor, fade))
             if not o.touched
-                daysPassed = sessionCounter - o.createdIndex
                 touchedNow = o.side > 0 ? (low <= o.level) : (high >= o.level)
-                expiredNow = daysPassed > maxDays
+                expiredNow = age > maxDays
                 line.set_x2(o.ln, time)
                 if touchedNow or expiredNow
                     o.touched := true
@@ -126,6 +134,6 @@ if sessionJustEnded
         addLevel(lowLevels, rLow, colLow, "Low", dName, sessionCounter)
 
 // ---------------- Extend / detect touches every bar ----------------
-processLevels(highLevels, "High")
-processLevels(midLevels, "Mid")
-processLevels(lowLevels, "Low")
+processLevels(highLevels, "High", colHigh)
+processLevels(midLevels, "Mid", colMid)
+processLevels(lowLevels, "Low", colLow)

@@ -22,6 +22,10 @@ chart and alerts for touches, rejections, and breaks of each level.
 - **Rolling history**: keeps the last *N* trading days of ORBs on the chart
   (default 25, configurable 1-100). Older ones are deleted automatically once
   the limit is exceeded.
+- **Fade older ORBs**: to keep the chart readable with many days on screen,
+  older ORB lines/labels progressively fade toward the background while the
+  current day's ORB stays fully opaque (toggle "Fade Older ORBs", tune with
+  "Max Fade of Oldest ORB").
 - **Line extension**: each level line grows to the right bar-by-bar until
   either:
   - price touches it (the line freezes at that point), or
@@ -58,4 +62,5 @@ chart and alerts for touches, rejections, and breaks of each level.
 | History  | Number of past ORB days to keep            | 25                 |
 | History  | Stop extending after N untouched trading days | 5              |
 | Levels   | Show/hide High, Mid, Low + colors, width, labels | all on, green/yellow/red |
+| Levels   | Fade older ORBs / max fade %               | on, 85%             |
 | Alerts   | Enable touch / rejection / break alerts    | all on             |
