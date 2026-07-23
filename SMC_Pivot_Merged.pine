@@ -874,11 +874,7 @@ alertcondition(currentAlerts.bearishFairValueGap,       'Bearish FVG',          
 // PIVOT POINTS STANDARD
 // ============================================================================
 //---------------------------------------------------------------------------------------------------------------------{
-string TT_DB = (
-    "When not selected, the indicator uses intraday data instead of EOD data on intraday charts. If the chart includes "
-    + "data from extended hours, the pivot level calculation takes that data into account. If intraday OHLC values "
-    + "differ from EOD values (normal for stocks), the calculated pivot levels will also differ."
-)
+string TT_DB = "When not selected, the indicator uses intraday data instead of EOD data on intraday charts. If the chart includes data from extended hours, the pivot level calculation takes that data into account. If intraday OHLC values differ from EOD values (normal for stocks), the calculated pivot levels will also differ."
 DW = display.data_window
 string pivotTypeInput           = input.string("Traditional", "Type",                   options = ["Traditional", "Fibonacci", "Woodie", "Classic", "DM", "Camarilla"], group = "Pivot Points")
 string pivotAnchorInput         = input.string("Auto",        "Pivots timeframe",       options = ["Auto", "Daily", "Weekly", "Monthly", "Quarterly", "Yearly", "Biyearly", "Triyearly", "Quinquennially", "Decennially"], group = "Pivot Points")
@@ -1073,13 +1069,6 @@ if barstate.islastconfirmedhistory and drawnGraphics.rows() == 0
     if pivotCount > 0 and not na(pivotPointsArrayStatic)
         drawNewPivots(firstBarTime, pivotPointsArrayStatic)
     else if timeframe.isintraday and not isDailyBasedInput
-        runtime.error(
-            "Not enough intraday data available for pivot point calculation. "
-            + "Select a lower timeframe from the options in the 'Pivots timeframe' input, or try selecting the "
-            + "'Use daily-based values' checkbox to request EOD data."
-        )
+        runtime.error("Not enough intraday data available for pivot point calculation. Select a lower timeframe from the options in the 'Pivots timeframe' input, or try selecting the 'Use daily-based values' checkbox to request EOD data.")
     else
-        runtime.error(
-            "Not enough data available for pivot point calculation. "
-            + "Select a lower timeframe from the options in the 'Pivots timeframe' input."
-        )
+        runtime.error("Not enough data available for pivot point calculation. Select a lower timeframe from the options in the 'Pivots timeframe' input.")
