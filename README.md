@@ -75,3 +75,52 @@ chart and alerts for touches, rejections, and breaks of each level.
 | Levels   | Show day labels                            | off                 |
 | Levels   | Fade older ORBs / max fade %               | on, 85%             |
 | Alerts   | Enable touch / rejection / break alerts    | all on             |
+
+---
+
+# Smart Money Concepts + Pivot Points [Merged]
+
+A single TradingView Pine Script v6 indicator that combines LuxAlgo's
+"Smart Money Concepts" (market structure, order blocks, fair value gaps,
+equal highs/lows, premium/discount zones, MTF highs & lows) with
+TradingView's built-in "Pivot Points Standard" (Traditional / Fibonacci /
+Woodie / Classic / DM / Camarilla pivots), so both run as one indicator
+instead of two.
+
+## File
+
+- `SMC_Pivot_Merged.pine` — paste into TradingView's Pine Editor and add to
+  chart.
+
+## What it does
+
+- All Smart Money Concepts features from the original LuxAlgo script:
+  internal & swing market structure (BOS/CHoCH), internal & swing order
+  blocks, fair value gaps, equal highs/lows, strong/weak high-low swing
+  points, premium/discount/equilibrium zones, and MTF daily/weekly/monthly
+  highs & lows.
+- All Pivot Points Standard features from TradingView's built-in script:
+  selectable pivot type (Traditional, Fibonacci, Woodie, Classic, DM,
+  Camarilla), selectable anchor timeframe (Auto through Decennially),
+  daily-based vs. intraday calculation, and configurable label/line display
+  per level (P, S1-S5, R1-R5).
+- Settings are grouped separately in the indicator's inputs panel: the
+  Smart Money Concepts groups keep their original names (e.g. "Smart Money
+  Concepts", "Order Blocks", "Fair Value Gaps"), while the Pivot Points
+  groups are prefixed "Pivot Points" / "Pivot Points - Labels" / "Pivot
+  Points - Levels" so the two feature sets don't get mixed together.
+
+## Notes
+
+- Licensing: the Smart Money Concepts portion is derived from LuxAlgo's
+  script (CC BY-NC-SA 4.0 — non-commercial use only, share-alike). The
+  Pivot Points Standard portion is adapted from TradingView's built-in
+  script.
+- Requires Pine Script **v6** (the Pivot Points Standard portion relies on
+  v6-only built-ins: `ta.pivot_point_levels()`, `time_tradingday`, and
+  `matrix<UDT>` support). Verify the script compiles without errors in the
+  Pine Editor before relying on it, since TradingView's compiler is the
+  final source of truth for Pine syntax.
+- Both feature sets already cap their own drawings at Pine's per-script
+  maximums, so `max_lines_count`, `max_labels_count`, and `max_boxes_count`
+  are all set to 500 (the hard cap) in the merged `indicator()` call.
