@@ -5,9 +5,28 @@ A TradingView Pine Script v5 indicator implementing an Opening Range Breakout
 recreated automatically every trading day, with a rolling history kept on the
 chart and alerts for touches, rejections, and breaks of each level.
 
+## Combined indicator: NY ORB + Asian Range + Volume
+
+- `NY_ORB_Asian_Range_Volume.pine` — a single indicator merging three tools,
+  each with its own on/off toggle so any combination can be shown:
+  - **NY ORB** — same multi-day High/Mid/Low/history/alert logic as
+    `ORB_NY_Session.pine` below.
+  - **Asian Range** — the same range-tracking approach (multi-day history,
+    fresh/unfresh fade + extend) applied to a configurable Asian session
+    window (default `1900-0000`, `UTC-4`). This is a from-scratch
+    reimplementation, not a copy of any specific third-party "Asian Range"
+    script — no source for that script was available to merge directly.
+  - **Volume** — a standard volume histogram (green/red by candle direction)
+    with an optional moving-average line.
+
+  The script is declared as a separate-pane indicator so the Volume histogram
+  gets its own pane, while the ORB and Asian Range lines/labels are forced
+  onto the main price chart (`force_overlay=true`).
+
 ## File
 
 - `ORB_NY_Session.pine` — paste into TradingView's Pine Editor and add to chart.
+- `NY_ORB_Asian_Range_Volume.pine` — the combined indicator described above.
 
 ## What it does
 

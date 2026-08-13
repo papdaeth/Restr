@@ -1,0 +1,214 @@
+//@version=5
+indicator("NY ORB + Asian Range + Volume", overlay=false, max_lines_count=500, max_labels_count=500, format=format.volume)
+
+// ============================================================================
+// NY ORB + Asian Range + Volume
+//
+// One combined indicator merging three tools into a single script:
+//   1) NY ORB          - multi-day Opening Range Breakout (High/Mid/Low) for
+//                         a configurable NY session window, with rolling
+//                         history, fresh/unfresh line extension, and
+//                         touch/rejection/break alerts.
+//   2) Asian Range      - multi-day session High/Mid/Low for a configurable
+//                         Asian session window, same history/fade/extend
+//                         behavior as the NY ORB module (no source available
+//                         for the original "Asian Range Nico 948" script, so
+//                         this reimplements the same range-tracking approach
+//                         used by the NY ORB module against Asian hours).
+//   3) Volume           - standard volume histogram (green/red by candle
+//                         direction) with an optional moving average line.
+//
+// The script is declared as a separate-pane indicator (overlay=false) so the
+// Volume histogram has its own pane; the ORB/Asian Range lines and labels use
+// force_overlay=true so they still draw on the main price chart.
+//
+// Each module has its own on/off switch and input group, so any combination
+// (just NY ORB, just Asian Range, just Volume, or all three) can be shown.
+// ============================================================================
+
+// ---------------- Module toggles ----------------
+showNYORB      = input.bool(true, "Show NY ORB", group="Modules")
+showAsianRange = input.bool(true, "Show Asian Range", group="Modules")
+showVolume     = input.bool(true, "Show Volume", group="Modules")
+
+// ---------------- NY ORB inputs ----------------
+nyWindow         = input.session("0915-0930:23456", "Session Window", group="NY ORB")
+nyTZ             = input.string("America/New_York", "Timezone", group="NY ORB")
+nyMaxKeep        = input.int(25, "Days to Keep", minval=1, maxval=100, group="NY ORB")
+nyFreshDays      = input.int(5, "Fresh Window (Trading Days)", minval=1, maxval=60, group="NY ORB", tooltip="An ORB is 'fresh' for this many trading days after it forms, then becomes 'unfresh'.")
+nyExtendFresh    = input.bool(true, "Extend Fresh Lines", group="NY ORB")
+nyExtendUnfresh  = input.bool(false, "Extend Unfresh (Expired) Lines", group="NY ORB")
+nyShowHigh       = input.bool(true, "Show High", group="NY ORB")
+nyShowMid        = input.bool(true, "Show Mid", group="NY ORB")
+nyShowLow        = input.bool(true, "Show Low", group="NY ORB")
+nyColHigh        = input.color(color.new(color.green, 0), "High Color", group="NY ORB")
+nyColMid         = input.color(color.new(color.yellow, 0), "Mid Color", group="NY ORB")
+nyColLow         = input.color(color.new(color.red, 0), "Low Color", group="NY ORB")
+nyLineW          = input.int(2, "Line Width", minval=1, maxval=4, group="NY ORB")
+nyShowLabels     = input.bool(false, "Show Day Labels", group="NY ORB")
+nyFadeOld        = input.bool(true, "Fade Older ORBs", group="NY ORB")
+nyFadeMax        = input.int(85, "Max Fade of Oldest ORB (Transparency %)", minval=0, maxval=95, group="NY ORB")
+nyDoTouch        = input.bool(true, "Alert: Touch", group="NY ORB Alerts")
+nyDoReject       = input.bool(true, "Alert: Rejection", group="NY ORB Alerts")
+nyDoBreak        = input.bool(true, "Alert: Break", group="NY ORB Alerts")
+
+// ---------------- Asian Range inputs ----------------
+asWindow         = input.session("1900-0000:1234567", "Session Window", group="Asian Range")
+asTZ             = input.string("UTC-4", "Timezone", group="Asian Range")
+asMaxKeep        = input.int(25, "Days to Keep", minval=1, maxval=100, group="Asian Range")
+asFreshDays      = input.int(5, "Fresh Window (Trading Days)", minval=1, maxval=60, group="Asian Range")
+asExtendFresh    = input.bool(true, "Extend Fresh Lines", group="Asian Range")
+asExtendUnfresh  = input.bool(false, "Extend Unfresh (Expired) Lines", group="Asian Range")
+asShowHigh       = input.bool(true, "Show High", group="Asian Range")
+asShowMid        = input.bool(true, "Show Mid", group="Asian Range")
+asShowLow        = input.bool(true, "Show Low", group="Asian Range")
+asColHigh        = input.color(color.new(color.aqua, 0), "High Color", group="Asian Range")
+asColMid         = input.color(color.new(color.silver, 0), "Mid Color", group="Asian Range")
+asColLow         = input.color(color.new(color.fuchsia, 0), "Low Color", group="Asian Range")
+asLineW          = input.int(2, "Line Width", minval=1, maxval=4, group="Asian Range")
+asShowLabels     = input.bool(false, "Show Day Labels", group="Asian Range")
+asFadeOld        = input.bool(true, "Fade Older Ranges", group="Asian Range")
+asFadeMax        = input.int(85, "Max Fade of Oldest Range (Transparency %)", minval=0, maxval=95, group="Asian Range")
+
+// ---------------- Volume inputs ----------------
+volUpColor   = input.color(#26A69A, "Up Color", group="Volume")
+volDownColor = input.color(#EF5350, "Down Color", group="Volume")
+volShowMA    = input.bool(false, "Show MA", group="Volume")
+volMALen     = input.int(20, "MA Length", minval=1, group="Volume")
+volMAColor   = input.color(color.new(color.orange, 0), "MA Color", group="Volume")
+
+// ---------------- Shared range-level type ----------------
+type RangeLevel
+    line   ln
+    label  lbl
+    float  level
+    bool   wasTouching  // was price intersecting the level on the last processed bar
+    int    refSide      // +1 = price currently above the level, -1 = below (updated after each break)
+    int    createdIndex // trading-day counter value at creation
+    string sessionDay
+
+var array<RangeLevel> nyHighLevels = array.new<RangeLevel>()
+var array<RangeLevel> nyMidLevels  = array.new<RangeLevel>()
+var array<RangeLevel> nyLowLevels  = array.new<RangeLevel>()
+var array<RangeLevel> asHighLevels = array.new<RangeLevel>()
+var array<RangeLevel> asMidLevels  = array.new<RangeLevel>()
+var array<RangeLevel> asLowLevels  = array.new<RangeLevel>()
+
+dayName(t, tz) =>
+    d = dayofweek(t, tz)
+    d == dayofweek.sunday ? "Sunday" : d == dayofweek.monday ? "Monday" : d == dayofweek.tuesday ? "Tuesday" : d == dayofweek.wednesday ? "Wednesday" : d == dayofweek.thursday ? "Thursday" : d == dayofweek.friday ? "Friday" : "Saturday"
+
+addLevel(array<RangeLevel> arr, float lvl, color col, string suffix, string dName, int idx, int maxKeep, bool showLbl, int lw) =>
+    refSide = close < lvl ? -1 : 1
+    ln = line.new(x1=time[1], y1=lvl, x2=time, y2=lvl, xloc=xloc.bar_time, color=col, width=lw, force_overlay=true)
+    label lbl = na
+    if showLbl
+        lbl := label.new(x=time[1], y=lvl, xloc=xloc.bar_time, text=dName + " " + suffix, style=label.style_label_right, color=color.new(col, 85), textcolor=col, size=size.tiny, force_overlay=true)
+    o = RangeLevel.new(ln, lbl, lvl, false, refSide, idx, dName)
+    array.push(arr, o)
+    if array.size(arr) > maxKeep
+        old = array.shift(arr)
+        line.delete(old.ln)
+        if not na(old.lbl)
+            label.delete(old.lbl)
+
+processLevels(array<RangeLevel> arr, string suffix, color baseColor, int counter, int maxKeep, int freshDays, bool fade, int fadeMax, bool extFresh, bool extUnfresh, bool alertsOn, bool doTouch, bool doReject, bool doBreak, string tag) =>
+    n = array.size(arr)
+    if n > 0
+        for i = 0 to n - 1
+            o = array.get(arr, i)
+            age = counter - o.createdIndex
+            if fade
+                f = int(math.min(fadeMax, math.round(age * fadeMax / math.max(maxKeep, 1))))
+                line.set_color(o.ln, color.new(baseColor, f))
+                if not na(o.lbl)
+                    label.set_color(o.lbl, color.new(baseColor, math.min(95, f + 10)))
+                    label.set_textcolor(o.lbl, color.new(baseColor, f))
+            isFresh = age <= freshDays
+            shouldExtend = isFresh ? extFresh : extUnfresh
+            if shouldExtend
+                line.set_x2(o.ln, time)
+            if isFresh and alertsOn
+                touchingNow = low <= o.level and high >= o.level
+                if touchingNow and not o.wasTouching
+                    closeSide = close > o.level ? 1 : (close < o.level ? -1 : o.refSide)
+                    if doTouch
+                        alert("Price touched " + o.sessionDay + " " + tag + " " + suffix + ".", alert.freq_once_per_bar)
+                    if closeSide == o.refSide
+                        if doReject
+                            alert("Price rejected " + o.sessionDay + " " + tag + " " + suffix + ".", alert.freq_once_per_bar)
+                    else
+                        direction = o.refSide > 0 ? "below" : "above"
+                        if doBreak
+                            alert("Price broke " + direction + " " + o.sessionDay + " " + tag + " " + suffix + ".", alert.freq_once_per_bar)
+                        o.refSide := closeSide
+                o.wasTouching := touchingNow
+
+processModule(array<RangeLevel> highArr, array<RangeLevel> midArr, array<RangeLevel> lowArr, color colHigh, color colMid, color colLow, int counter, int maxKeep, int freshDays, bool fade, int fadeMax, bool extFresh, bool extUnfresh, bool alertsOn, bool doTouch, bool doReject, bool doBreak, string tag) =>
+    processLevels(highArr, "High", colHigh, counter, maxKeep, freshDays, fade, fadeMax, extFresh, extUnfresh, alertsOn, doTouch, doReject, doBreak, tag)
+    processLevels(midArr,  "Mid",  colMid,  counter, maxKeep, freshDays, fade, fadeMax, extFresh, extUnfresh, alertsOn, doTouch, doReject, doBreak, tag)
+    processLevels(lowArr,  "Low",  colLow,  counter, maxKeep, freshDays, fade, fadeMax, extFresh, extUnfresh, alertsOn, doTouch, doReject, doBreak, tag)
+
+// ---------------- NY ORB: session range tracking ----------------
+nyInSession        = not na(time(timeframe.period, nyWindow, nyTZ))
+nyIsNewSessionBar   = nyInSession and not nyInSession[1]
+nySessionJustEnded  = not nyInSession and nyInSession[1]
+
+var float nyHigh  = na
+var float nyLow   = na
+var int   nyStart = na
+var int   nySessionCounter = 0
+
+if nyInSession
+    nyHigh  := nyIsNewSessionBar ? high : math.max(nyHigh, high)
+    nyLow   := nyIsNewSessionBar ? low  : math.min(nyLow, low)
+    nyStart := nyIsNewSessionBar ? time : nyStart
+
+if showNYORB and nySessionJustEnded
+    nySessionCounter += 1
+    nyDName = dayName(nyStart, nyTZ)
+    nyMid   = (nyHigh + nyLow) / 2
+    if nyShowHigh
+        addLevel(nyHighLevels, nyHigh, nyColHigh, "High", nyDName, nySessionCounter, nyMaxKeep, nyShowLabels, nyLineW)
+    if nyShowMid
+        addLevel(nyMidLevels, nyMid, nyColMid, "Mid", nyDName, nySessionCounter, nyMaxKeep, nyShowLabels, nyLineW)
+    if nyShowLow
+        addLevel(nyLowLevels, nyLow, nyColLow, "Low", nyDName, nySessionCounter, nyMaxKeep, nyShowLabels, nyLineW)
+
+if showNYORB
+    processModule(nyHighLevels, nyMidLevels, nyLowLevels, nyColHigh, nyColMid, nyColLow, nySessionCounter, nyMaxKeep, nyFreshDays, nyFadeOld, nyFadeMax, nyExtendFresh, nyExtendUnfresh, true, nyDoTouch, nyDoReject, nyDoBreak, "ORB")
+
+// ---------------- Asian Range: session range tracking ----------------
+asInSession       = not na(time(timeframe.period, asWindow, asTZ))
+asIsNewSessionBar  = asInSession and not asInSession[1]
+asSessionJustEnded = not asInSession and asInSession[1]
+
+var float asHigh  = na
+var float asLow   = na
+var int   asStart = na
+var int   asSessionCounter = 0
+
+if asInSession
+    asHigh  := asIsNewSessionBar ? high : math.max(asHigh, high)
+    asLow   := asIsNewSessionBar ? low  : math.min(asLow, low)
+    asStart := asIsNewSessionBar ? time : asStart
+
+if showAsianRange and asSessionJustEnded
+    asSessionCounter += 1
+    asDName = dayName(asStart, asTZ)
+    asMid   = (asHigh + asLow) / 2
+    if asShowHigh
+        addLevel(asHighLevels, asHigh, asColHigh, "High", asDName, asSessionCounter, asMaxKeep, asShowLabels, asLineW)
+    if asShowMid
+        addLevel(asMidLevels, asMid, asColMid, "Mid", asDName, asSessionCounter, asMaxKeep, asShowLabels, asLineW)
+    if asShowLow
+        addLevel(asLowLevels, asLow, asColLow, "Low", asDName, asSessionCounter, asMaxKeep, asShowLabels, asLineW)
+
+if showAsianRange
+    processModule(asHighLevels, asMidLevels, asLowLevels, asColHigh, asColMid, asColLow, asSessionCounter, asMaxKeep, asFreshDays, asFadeOld, asFadeMax, asExtendFresh, asExtendUnfresh, false, false, false, false, "Asian Range")
+
+// ---------------- Volume ----------------
+volColor = close >= open ? volUpColor : volDownColor
+plot(showVolume ? volume : na, title="Volume", style=plot.style_columns, color=volColor)
+volMA = ta.sma(volume, volMALen)
+plot(showVolume and volShowMA ? volMA : na, title="Volume MA", color=volMAColor, linewidth=1)
