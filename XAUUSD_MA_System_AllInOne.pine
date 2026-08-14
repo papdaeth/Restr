@@ -1,0 +1,150 @@
+//@version=5
+indicator("XAUUSD Swing & Scalp MA System 💜 Lunar Blue & Silver (All-in-One)", overlay=true, timeframe="")
+
+// === All-in-one: Merged Swing/Scalp MA system + Confluence Filter ===
+// Single script combining:
+//   1. Swing (higher timeframe) + Scalp (chart timeframe) EMA/SMA plots and raw crossover signals.
+//   2. A confluence filter (trend + RSI + session) that confirms scalp signals and plots
+//      ATR-based stop-loss / take-profit levels.
+// Paste this ONE script into the Pine Editor instead of using two separate indicators.
+
+// === Display Inputs ===
+swingTF   = input.timeframe("30", "Swing Timeframe (higher timeframe)", group="Display")
+showSwing = input.bool(true, "Show Swing MAs & Signals", group="Display")
+showScalp = input.bool(true, "Show Scalp MAs & Signals", group="Display")
+
+// === Trend Filter Inputs ===
+useTrendFilter = input.bool(true, "Require Swing trend agreement (uses Swing Timeframe above)", group="Trend Filter")
+
+// === RSI Filter Inputs ===
+useRsiFilter  = input.bool(true, "Require RSI confirmation", group="RSI Filter")
+rsiLength     = input.int(14, "RSI Length", group="RSI Filter")
+rsiOverbought = input.int(70, "RSI Overbought (block buys above)", group="RSI Filter")
+rsiOversold   = input.int(30, "RSI Oversold (block sells below)", group="RSI Filter")
+
+// === Session Filter Inputs ===
+useSessionFilter = input.bool(true, "Require London/NY session", group="Session Filter")
+tradingSession   = input.session("0700-1700", "Session Window", group="Session Filter")
+sessionTz        = input.string("America/New_York", "Session Timezone", group="Session Filter")
+
+// === Risk Level Inputs ===
+atrLength    = input.int(14, "ATR Length", group="Risk Levels")
+atrMultSL    = input.float(1.5, "Stop Loss (x ATR)", minval=0.1, step=0.1, group="Risk Levels")
+riskReward   = input.float(2.0, "Reward:Risk Ratio", minval=0.5, step=0.5, group="Risk Levels")
+maxLevelSets = input.int(5, "Max Signal Levels Kept on Chart", minval=1, maxval=20, group="Risk Levels")
+
+// === Colors ===
+var color gold   = color.new(color.yellow, 0)
+var color silver = color.new(color.silver, 0)
+var color blue   = color.new(color.aqua, 0)
+var color purple = color.new(color.purple, 0)
+var color white  = color.new(color.white, 0)
+
+// === Swing (higher timeframe) calculations ===
+f_swing() =>
+    e200 = ta.ema(close, 200)
+    e50  = ta.ema(close, 50)
+    e20  = ta.ema(close, 20)
+    s10  = ta.sma(close, 10)
+    buy  = ta.crossover(s10, e20)
+    sell = ta.crossunder(s10, e20)
+    [e200, e50, e20, s10, buy, sell]
+
+[swingEma200, swingEma50, swingEma20, swingSma10, swingBuy, swingSell] =
+     request.security(syminfo.tickerid, swingTF, f_swing())
+
+swingBullish = swingEma50 > swingEma200
+
+// === Scalp (current chart timeframe) calculations ===
+scalpEma200 = ta.ema(close, 200)
+scalpEma50  = ta.ema(close, 50)
+scalpEma21  = ta.ema(close, 21)
+scalpEma9   = ta.ema(close, 9)
+
+scalpBuy  = ta.crossover(scalpEma9, scalpEma21)
+scalpSell = ta.crossunder(scalpEma9, scalpEma21)
+
+// === Confluence filters applied to the Scalp signal ===
+rsiVal = ta.rsi(close, rsiLength)
+rsiOkBuy  = not useRsiFilter or rsiVal < rsiOverbought
+rsiOkSell = not useRsiFilter or rsiVal > rsiOversold
+
+trendOkBuy  = not useTrendFilter or swingBullish
+trendOkSell = not useTrendFilter or not swingBullish
+
+inSession = not na(time(timeframe.period, tradingSession, sessionTz))
+sessionOk = not useSessionFilter or inSession
+
+confirmedBuy  = scalpBuy  and trendOkBuy  and rsiOkBuy  and sessionOk
+confirmedSell = scalpSell and trendOkSell and rsiOkSell and sessionOk
+
+// === Plot Swing MAs ===
+plot(showSwing ? swingEma200 : na, color=gold,   title="EMA 200 (Swing)", linewidth=2)
+plot(showSwing ? swingEma50  : na, color=silver, title="EMA 50 (Swing)",  linewidth=2)
+plot(showSwing ? swingEma20  : na, color=purple, title="EMA 20 (Swing)",  linewidth=2)
+plot(showSwing ? swingSma10  : na, color=white,  title="SMA 10 (Swing)",  linewidth=1)
+
+// === Plot Scalp MAs ===
+plot(showScalp ? scalpEma200 : na, color=gold,   title="EMA 200 (Scalp)", linewidth=2)
+plot(showScalp ? scalpEma50  : na, color=blue,   title="EMA 50 (Scalp)",  linewidth=2)
+plot(showScalp ? scalpEma21  : na, color=purple, title="EMA 21 (Scalp)",  linewidth=2)
+plot(showScalp ? scalpEma9   : na, color=silver, title="EMA 9 (Scalp)",   linewidth=1)
+
+// === Raw Buy/Sell Labels (unfiltered) ===
+plotshape(showSwing and swingBuy, title="Buy Signal (Swing)", style=shape.labelup, location=location.belowbar,
+     color=color.new(color.aqua, 0), text="BUY 💫 SW", textcolor=color.black, size=size.tiny)
+
+plotshape(showSwing and swingSell, title="Sell Signal (Swing)", style=shape.labeldown, location=location.abovebar,
+     color=color.new(color.purple, 0), text="SELL ⚡ SW", textcolor=color.white, size=size.tiny)
+
+plotshape(showScalp and scalpBuy, title="Buy Signal (Scalp)", style=shape.labelup, location=location.belowbar,
+     color=color.new(color.aqua, 50), text="BUY 💫 SC", textcolor=color.black, size=size.tiny)
+
+plotshape(showScalp and scalpSell, title="Sell Signal (Scalp)", style=shape.labeldown, location=location.abovebar,
+     color=color.new(color.purple, 50), text="SELL ⚡ SC", textcolor=color.white, size=size.tiny)
+
+// === Confirmed (filtered) Buy/Sell Signals ===
+plotshape(confirmedBuy, title="Confirmed Buy", style=shape.triangleup, location=location.belowbar,
+     color=color.new(color.lime, 0), size=size.small)
+
+plotshape(confirmedSell, title="Confirmed Sell", style=shape.triangledown, location=location.abovebar,
+     color=color.new(color.red, 0), size=size.small)
+
+// === ATR-based suggested stop-loss / take-profit levels for confirmed signals ===
+atrVal = ta.atr(atrLength)
+
+var line[] buyLines  = array.new_line()
+var line[] sellLines = array.new_line()
+
+f_trimLines(lineArr, maxSets) =>
+    while array.size(lineArr) > maxSets * 2
+        line.delete(array.shift(lineArr))
+
+if confirmedBuy
+    sl = close - atrVal * atrMultSL
+    tp = close + atrVal * atrMultSL * riskReward
+    array.push(buyLines, line.new(bar_index, sl, bar_index + 15, sl, color=color.new(color.red, 0), width=1, style=line.style_dashed))
+    array.push(buyLines, line.new(bar_index, tp, bar_index + 15, tp, color=color.new(color.lime, 0), width=1, style=line.style_dashed))
+    f_trimLines(buyLines, maxLevelSets)
+
+if confirmedSell
+    sl = close + atrVal * atrMultSL
+    tp = close - atrVal * atrMultSL * riskReward
+    array.push(sellLines, line.new(bar_index, sl, bar_index + 15, sl, color=color.new(color.red, 0), width=1, style=line.style_dashed))
+    array.push(sellLines, line.new(bar_index, tp, bar_index + 15, tp, color=color.new(color.lime, 0), width=1, style=line.style_dashed))
+    f_trimLines(sellLines, maxLevelSets)
+
+// === Alerts ===
+alertcondition(swingBuy,  title="Buy Signal (Swing)",  message="XAUUSD BUY signal — Swing (Lunar Blue system)")
+alertcondition(swingSell, title="Sell Signal (Swing)", message="XAUUSD SELL signal — Swing (Lunar Blue system)")
+alertcondition(scalpBuy,  title="Buy Signal (Scalp)",  message="XAUUSD BUY signal — Scalp (Lunar Blue system)")
+alertcondition(scalpSell, title="Sell Signal (Scalp)", message="XAUUSD SELL signal — Scalp (Lunar Blue system)")
+alertcondition(confirmedBuy,  title="Confirmed Buy",  message="XAUUSD CONFIRMED BUY — trend/RSI/session aligned")
+alertcondition(confirmedSell, title="Confirmed Sell", message="XAUUSD CONFIRMED SELL — trend/RSI/session aligned")
+
+// === Notes ===
+// - Swing → EMA200/50/20/SMA10, pulled from "Swing Timeframe" (default 30min) via request.security.
+// - Scalp → EMA200/50/21/9, computed directly on the chart's own timeframe (run chart at 1-15min).
+// - Raw "SW"/"SC" labels show every crossover; green/red triangles show only signals confirmed by
+//   trend + RSI + session filters (recommended for actual entries), with dashed ATR SL/TP lines.
+// - Use the "Show Swing"/"Show Scalp" and each filter's toggle to adjust what's active.
