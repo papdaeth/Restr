@@ -1,5 +1,5 @@
 //@version=5
-indicator("XAUUSD Swing & Scalp MA System 💜 Lunar Blue & Silver (All-in-One)", overlay=true, timeframe="")
+indicator("XAUUSD Swing & Scalp MA System 💜 Lunar Blue & Silver (All-in-One)", overlay=true)
 
 // === All-in-one: Merged Swing/Scalp MA system + Confluence Filter ===
 // Single script combining:
