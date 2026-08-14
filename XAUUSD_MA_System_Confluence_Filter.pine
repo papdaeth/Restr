@@ -1,0 +1,101 @@
+//@version=5
+indicator("XAUUSD MA System Confluence Filter 💜", overlay=true, timeframe="")
+
+// === Add-on for XAUUSD_MA_System_Merged.pine ===
+// Adds to the chart alongside the merged Swing/Scalp MA indicator: it filters
+// the raw scalp EMA9/EMA21 crossover for higher-timeframe trend agreement,
+// RSI extremes, and trading session, then plots the surviving "confirmed"
+// signals with suggested ATR-based stop-loss / take-profit levels.
+
+// === Inputs ===
+swingTF          = input.timeframe("30", "Swing Timeframe (trend bias)", group="Trend Filter")
+useTrendFilter   = input.bool(true, "Require Swing trend agreement", group="Trend Filter")
+
+useRsiFilter     = input.bool(true, "Require RSI confirmation", group="RSI Filter")
+rsiLength        = input.int(14, "RSI Length", group="RSI Filter")
+rsiOverbought    = input.int(70, "RSI Overbought (block buys above)", group="RSI Filter")
+rsiOversold      = input.int(30, "RSI Oversold (block sells below)", group="RSI Filter")
+
+useSessionFilter = input.bool(true, "Require London/NY session", group="Session Filter")
+tradingSession   = input.session("0700-1700", "Session Window", group="Session Filter")
+sessionTz        = input.string("America/New_York", "Session Timezone", group="Session Filter")
+
+atrLength   = input.int(14, "ATR Length", group="Risk Levels")
+atrMultSL   = input.float(1.5, "Stop Loss (x ATR)", minval=0.1, step=0.1, group="Risk Levels")
+riskReward  = input.float(2.0, "Reward:Risk Ratio", minval=0.5, step=0.5, group="Risk Levels")
+maxLevelSets = input.int(5, "Max Signal Levels Kept on Chart", minval=1, maxval=20, group="Risk Levels")
+
+// === Scalp entry trigger (chart timeframe) ===
+scalpEma21 = ta.ema(close, 21)
+scalpEma9  = ta.ema(close, 9)
+
+rawBuy  = ta.crossover(scalpEma9, scalpEma21)
+rawSell = ta.crossunder(scalpEma9, scalpEma21)
+
+// === Swing trend bias (higher timeframe) ===
+f_swingTrend() =>
+    e50  = ta.ema(close, 50)
+    e200 = ta.ema(close, 200)
+    e50 > e200
+
+swingBullish = request.security(syminfo.tickerid, swingTF, f_swingTrend())
+
+trendOkBuy  = not useTrendFilter or swingBullish
+trendOkSell = not useTrendFilter or not swingBullish
+
+// === RSI filter ===
+rsiVal = ta.rsi(close, rsiLength)
+rsiOkBuy  = not useRsiFilter or rsiVal < rsiOverbought
+rsiOkSell = not useRsiFilter or rsiVal > rsiOversold
+
+// === Session filter ===
+inSession = not na(time(timeframe.period, tradingSession, sessionTz))
+sessionOk = not useSessionFilter or inSession
+
+// === Confirmed signals ===
+confirmedBuy  = rawBuy  and trendOkBuy  and rsiOkBuy  and sessionOk
+confirmedSell = rawSell and trendOkSell and rsiOkSell and sessionOk
+
+plotshape(confirmedBuy, title="Confirmed Buy", style=shape.triangleup, location=location.belowbar,
+     color=color.new(color.lime, 0), size=size.small)
+
+plotshape(confirmedSell, title="Confirmed Sell", style=shape.triangledown, location=location.abovebar,
+     color=color.new(color.red, 0), size=size.small)
+
+// === ATR-based suggested stop-loss / take-profit levels ===
+atrVal = ta.atr(atrLength)
+
+var line[] buyLines  = array.new_line()
+var line[] sellLines = array.new_line()
+
+f_trimLines(lineArr, maxSets) =>
+    while array.size(lineArr) > maxSets * 2
+        line.delete(array.shift(lineArr))
+
+if confirmedBuy
+    sl = close - atrVal * atrMultSL
+    tp = close + atrVal * atrMultSL * riskReward
+    array.push(buyLines, line.new(bar_index, sl, bar_index + 15, sl, color=color.new(color.red, 0), width=1, style=line.style_dashed))
+    array.push(buyLines, line.new(bar_index, tp, bar_index + 15, tp, color=color.new(color.lime, 0), width=1, style=line.style_dashed))
+    f_trimLines(buyLines, maxLevelSets)
+
+if confirmedSell
+    sl = close + atrVal * atrMultSL
+    tp = close - atrVal * atrMultSL * riskReward
+    array.push(sellLines, line.new(bar_index, sl, bar_index + 15, sl, color=color.new(color.red, 0), width=1, style=line.style_dashed))
+    array.push(sellLines, line.new(bar_index, tp, bar_index + 15, tp, color=color.new(color.lime, 0), width=1, style=line.style_dashed))
+    f_trimLines(sellLines, maxLevelSets)
+
+// === Alerts ===
+alertcondition(confirmedBuy,  title="Confirmed Buy",  message="XAUUSD CONFIRMED BUY — trend/RSI/session aligned")
+alertcondition(confirmedSell, title="Confirmed Sell", message="XAUUSD CONFIRMED SELL — trend/RSI/session aligned")
+
+// === Notes ===
+// Add this on the SAME chart as XAUUSD_MA_System_Merged.pine (chart set to your scalp
+// timeframe, e.g. 1-15min). It re-derives the scalp EMA9/21 crossover and only plots
+// (and alerts on) a signal once it agrees with:
+//   1. Swing trend bias (EMA50 vs EMA200 on the Swing Timeframe input)
+//   2. RSI not already at the extreme in the trade's direction
+//   3. Price is inside the configured trading session
+// Dashed lines mark ATR-based stop-loss (red) and take-profit (green) suggestions
+// for each confirmed signal, capped to the most recent "Max Signal Levels Kept".

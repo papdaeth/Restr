@@ -1,0 +1,77 @@
+//@version=5
+indicator("XAUUSD Swing & Scalp MA System 💜 Lunar Blue & Silver (Merged)", overlay=true, timeframe="")
+
+// === Merged indicator ===
+// Combines the Swing (higher timeframe, e.g. 30min) and Scalp (chart timeframe, e.g. 1-15min)
+// MA setups into a single indicator, so you no longer need to add the script twice
+// with the Mode toggle switched between "Swing" and "Scalp".
+
+// === Inputs ===
+swingTF     = input.timeframe("30", "Swing Timeframe (higher timeframe)")
+showSwing   = input.bool(true, "Show Swing MAs & Signals", group="Display")
+showScalp   = input.bool(true, "Show Scalp MAs & Signals", group="Display")
+
+// === Colors ===
+var color gold   = color.new(color.yellow, 0)
+var color silver = color.new(color.silver, 0)
+var color blue   = color.new(color.aqua, 0)
+var color purple = color.new(color.purple, 0)
+var color white  = color.new(color.white, 0)
+
+// === Swing (higher timeframe) calculations ===
+f_swing() =>
+    e200 = ta.ema(close, 200)
+    e50  = ta.ema(close, 50)
+    e20  = ta.ema(close, 20)
+    s10  = ta.sma(close, 10)
+    buy  = ta.crossover(s10, e20)
+    sell = ta.crossunder(s10, e20)
+    [e200, e50, e20, s10, buy, sell]
+
+[swingEma200, swingEma50, swingEma20, swingSma10, swingBuy, swingSell] =
+     request.security(syminfo.tickerid, swingTF, f_swing())
+
+// === Scalp (current chart timeframe) calculations ===
+scalpEma200 = ta.ema(close, 200)
+scalpEma50  = ta.ema(close, 50)
+scalpEma21  = ta.ema(close, 21)
+scalpEma9   = ta.ema(close, 9)
+
+scalpBuy  = ta.crossover(scalpEma9, scalpEma21)
+scalpSell = ta.crossunder(scalpEma9, scalpEma21)
+
+// === Plot Swing MAs ===
+plot(showSwing ? swingEma200 : na, color=gold,   title="EMA 200 (Swing)", linewidth=2)
+plot(showSwing ? swingEma50  : na, color=silver, title="EMA 50 (Swing)",  linewidth=2)
+plot(showSwing ? swingEma20  : na, color=purple, title="EMA 20 (Swing)",  linewidth=2)
+plot(showSwing ? swingSma10  : na, color=white,  title="SMA 10 (Swing)",  linewidth=1)
+
+// === Plot Scalp MAs ===
+plot(showScalp ? scalpEma200 : na, color=gold,   title="EMA 200 (Scalp)", linewidth=2)
+plot(showScalp ? scalpEma50  : na, color=blue,   title="EMA 50 (Scalp)",  linewidth=2)
+plot(showScalp ? scalpEma21  : na, color=purple, title="EMA 21 (Scalp)",  linewidth=2)
+plot(showScalp ? scalpEma9   : na, color=silver, title="EMA 9 (Scalp)",   linewidth=1)
+
+// === Plot Buy/Sell Labels ===
+plotshape(showSwing and swingBuy, title="Buy Signal (Swing)", style=shape.labelup, location=location.belowbar,
+     color=color.new(color.aqua, 0), text="BUY 💫 SW", textcolor=color.black, size=size.tiny)
+
+plotshape(showSwing and swingSell, title="Sell Signal (Swing)", style=shape.labeldown, location=location.abovebar,
+     color=color.new(color.purple, 0), text="SELL ⚡ SW", textcolor=color.white, size=size.tiny)
+
+plotshape(showScalp and scalpBuy, title="Buy Signal (Scalp)", style=shape.labelup, location=location.belowbar,
+     color=color.new(color.aqua, 50), text="BUY 💫 SC", textcolor=color.black, size=size.tiny)
+
+plotshape(showScalp and scalpSell, title="Sell Signal (Scalp)", style=shape.labeldown, location=location.abovebar,
+     color=color.new(color.purple, 50), text="SELL ⚡ SC", textcolor=color.white, size=size.tiny)
+
+// === Alerts ===
+alertcondition(swingBuy,  title="Buy Signal (Swing)",  message="XAUUSD BUY signal — Swing (Lunar Blue system)")
+alertcondition(swingSell, title="Sell Signal (Swing)", message="XAUUSD SELL signal — Swing (Lunar Blue system)")
+alertcondition(scalpBuy,  title="Buy Signal (Scalp)",  message="XAUUSD BUY signal — Scalp (Lunar Blue system)")
+alertcondition(scalpSell, title="Sell Signal (Scalp)", message="XAUUSD SELL signal — Scalp (Lunar Blue system)")
+
+// === Notes ===
+// Swing → EMA200, 50, 20, SMA10, pulled from the "Swing Timeframe" input (default 30min) via request.security.
+// Scalp → EMA200, 50, 21, 9, computed directly on whatever timeframe your chart is set to (e.g. 1-15min).
+// Use the "Show Swing" / "Show Scalp" checkboxes to toggle each set independently instead of switching Mode.
